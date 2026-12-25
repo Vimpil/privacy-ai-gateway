@@ -1,20 +1,12 @@
 # Cipher Oracle
 
-**Privacy-first AI gateway with end-to-end encryption, local inference, and tamper-evident audit logs**
+**Experiment: a gateway to a local language model, with encrypted messages and a chained log**
 
-Cipher Oracle is a privacy-focused AI gateway that enables secure interaction with language models while ensuring client-side encryption, minimal trust assumptions, and verifiable audit integrity.
+The browser encrypts a message with AES-GCM and sends it to a FastAPI gateway. The gateway decrypts it, answers with a local model (Ollama) or with Wikipedia text, and encrypts the answer. Each exchange adds an entry to a log in which every entry contains the hash of the one before.
 
-Every request and response is encrypted on the client using AES-GCM, processed through a secure FastAPI gateway, optionally enriched with Wikipedia context, and executed via local LLM inference (Ollama) or deterministic public API mode. All interactions are recorded in an immutable SHA-256 hash chain for auditability.
+> **This is not end-to-end encryption, and it does not protect you from the server.** The browser sends the passphrase in the same request as the encrypted message, because the server has to read the message to answer it. Whoever can read the request can also read the message. In practice the protection is that of HTTPS, which you have to add yourself. Do not use this project for real private data.
 
----
-
-## Core Goals
-
-* **Zero-trust prompt handling:** Prompts are encrypted before transmission; the server decrypts ephemerally in-memory and never persists plaintext
-* **Local-first AI execution:** Supports fully local inference via Ollama
-* **Verifiable audit trail:** Tamper-evident hash chain for all interactions
-* **Minimal external dependencies:** Wikipedia used for factual grounding; derived topic queries (not raw prompts) are sent to the Wikipedia public API
-* **Security-by-design architecture:** Encryption, validation, and isolation at every layer
+It shows how the browser's Web Crypto API and Python's `cryptography` package can work together, and how a hash chain behaves.
 
 ---
 
@@ -41,24 +33,16 @@ Every request and response is encrypted on the client using AES-GCM, processed t
 
 ## System Flow
 
-### 1. Client-Side Encryption
+### 1. Encryption in the browser
 
-* User input is encrypted in the browser before transmission
-* AES-256-GCM used with:
+* AES-256-GCM with a fresh nonce for every message
+* The key is derived from a passphrase with PBKDF2 (SHA-256, 100,000 iterations) and a random salt, which the browser keeps in local storage
+* The request contains the ciphertext, the nonce, the salt **and the passphrase**
 
-  * PBKDF2-derived key (SHA-256, 100k+ iterations)
-  * Random salt per session
-  * Fresh IV per request
-* Only ciphertext is sent to backend
+### 2. Processing on the server
 
-### 2. Secure Gateway Processing
-
-* FastAPI receives encrypted payload
-* Decrypts in-memory using derived key
-* Routes request based on mode:
-
-  * `wikipedia_only` → public knowledge retrieval
-  * `ai` → local LLM (Ollama) with optional Wikipedia enrichment
+* Derives the same key and decrypts the message in memory
+* Routes it by mode: `wikipedia_only` for public text, `ai` for the local model with optional Wikipedia text
 
 ### 3. Public Knowledge Enrichment
 
@@ -75,7 +59,7 @@ Every request and response is encrypted on the client using AES-GCM, processed t
 ### 5. Response Encryption + Audit Logging
 
 * Response encrypted again using AES-GCM
-* Entry appended to SHA-256 hash chain:
+* Entry appended to the hash chain. The previews are short SHA-256 digests, not text:
 
 ```json
 {
@@ -99,11 +83,10 @@ Every request and response is encrypted on the client using AES-GCM, processed t
 
 ## Key Features
 
-### 🔐 Client-Side Encryption
+### 🔐 Encryption in the browser
 
-* AES-GCM authenticated encryption (browser-native Web Crypto API)
-* PBKDF2 key derivation (100k+ iterations)
-* No plaintext prompt ever leaves the client unencrypted
+* AES-GCM through the Web Crypto API, PBKDF2 key derivation
+* The Python side uses the same format, and tests cover the round trip
 
 ### 🤖 Local AI Inference
 
@@ -123,30 +106,24 @@ Every request and response is encrypted on the client using AES-GCM, processed t
 * Stateless and reversible-safe design
 * Focused on presentation, not semantic modification
 
-### ⛓️ Tamper-Evident Audit Chain
+### ⛓️ Chained log
 
-* SHA-256 linked hash chain
-* Immutable append-only log structure
-* Any modification breaks integrity chain validation
-
----
-
-## Security Model
-
-* **Encrypted transport payloads (AES-GCM end-to-end)**
-* **Ephemeral plaintext processing (in-memory only)**
-* **No persistent storage of raw prompts or responses**
-* **Hash-chained audit logs for integrity verification**
-* **Separation of concerns between crypto, AI, and audit layers**
+* Every entry contains the SHA-256 hash of the previous one, so a changed entry no longer fits the rest
+* The code does not check the chain. A reader of the log has to do that
+* The chain is not signed. Somebody who can write the file can recalculate all hashes
 
 ---
 
-## Threat Model
+## What it protects, and what it does not
 
-* **Untrusted network:** mitigated via TLS + encrypted payloads
-* **Honest-but-curious server:** mitigated via client-side encryption
-* **Log tampering:** mitigated via SHA-256 chain verification
-* **Inference compromise:** mitigated via optional local-only execution mode
+| Threat | Protected? |
+|---|---|
+| Somebody reads the network traffic | Only with HTTPS. Without it, the passphrase is readable next to the message |
+| The operator of the server is curious | No. The server receives the passphrase and the message |
+| Messages stay in the log | Yes. The log contains short digests, not text. Short or common messages could be guessed from them |
+| Somebody changes one entry of the log | Visible, if the chain is checked |
+| Somebody rewrites the whole log | No |
+| Text goes to an outside service | The Wikipedia mode sends a search topic taken from your message to Wikipedia. The local model does not |
 
 ---
 
@@ -201,7 +178,10 @@ Encrypted chat endpoint.
   "encrypted": {
     "nonce": "...",
     "ciphertext": "..."
-  }
+  },
+  "passphrase": "...",
+  "kdf_salt": "...",
+  "kdf_iterations": 100000
 }
 ```
 
@@ -226,7 +206,7 @@ Encrypted chat endpoint.
 
 ### GET `/api/v1/audit/logs`
 
-Returns immutable hash chain for verification.
+Returns the hash chain.
 
 ---
 
@@ -243,7 +223,6 @@ pytest -q
 ```
 
 * Crypto round-trip validation
-* Hash chain integrity tests
 * API routing and fallback logic
 * Middleware and rate limiting
 * End-to-end pipeline tests
@@ -265,7 +244,8 @@ pytest -q
 
 * Key rotation system
 * Optional multi-hop encrypted routing
-* Zero-knowledge audit verification
+* A command that checks the hash chain, and signed entries
+* A design in which the key does not travel with the message
 
 ### Scalability
 

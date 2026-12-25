@@ -7,7 +7,7 @@
 3. Backend decrypts and forwards prompt to Ollama.
 4. Backend applies oracle transformation to model output.
 5. Backend encrypts the transformed response.
-6. Backend appends a tamper-evident SHA256 hash-chain audit record.
+6. Backend appends a log record that contains the SHA-256 hash of the previous one.
 7. Frontend decrypts and displays final response.
 
 ## Separation of concerns
