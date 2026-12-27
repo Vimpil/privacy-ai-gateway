@@ -26,6 +26,16 @@ if (-not (Test-Path $backendEnv) -and (Test-Path $backendEnvExample)) {
     Write-Host "Created backend/.env" -ForegroundColor Green
 }
 
+# A key of your own, never one from the repository
+if ((Test-Path $backendEnv) -and (Select-String -Path $backendEnv -Pattern '^GATEWAY_SHARED_KEY_BASE64=\s*$' -Quiet)) {
+    $bytes = New-Object byte[] 32
+    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $generator.GetBytes($bytes)
+    $key = [Convert]::ToBase64String($bytes)
+    (Get-Content $backendEnv) -replace '^GATEWAY_SHARED_KEY_BASE64=\s*$', "GATEWAY_SHARED_KEY_BASE64=$key" | Set-Content $backendEnv
+    Write-Host "Generated a key in backend/.env" -ForegroundColor Green
+}
+
 $frontendEnv = Join-Path $frontendDir ".env"
 $frontendEnvExample = Join-Path $frontendDir ".env.example"
 if (-not (Test-Path $frontendEnv) -and (Test-Path $frontendEnvExample)) {

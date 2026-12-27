@@ -34,7 +34,7 @@ export function AuditPage() {
   return (
     <>
       <header className="oracle-header">
-        <span className="oracle-header__badge">Tamper-Evident Chronicle</span>
+        <span className="oracle-header__badge">Hash-chained log</span>
         <h1 className="oracle-header__title">Audit Log</h1>
         <p className="oracle-header__subtitle">
           SHA-256 hash chain · Each record references the previous hash

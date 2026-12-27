@@ -215,10 +215,10 @@ export function OraclePage() {
   return (
     <>
       <header className="oracle-header">
-        <span className="oracle-header__badge">Privacy-First AI Gateway</span>
+        <span className="oracle-header__badge">Experimental AI gateway</span>
         <h1 className="oracle-header__title">Cipher Oracle</h1>
         <p className="oracle-header__subtitle">
-          End-to-end encrypted · Local AI inference · Tamper-evident audit log
+          The server can read your messages · Local model · Hash-chained log
         </p>
       </header>
 
